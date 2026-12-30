@@ -1,0 +1,12 @@
+[package]
+name = "fuzzweave-native"
+version = "0.4.0-alpha.1"
+license = "Apache-2.0"
+edition = "2024"
+
+[lib]
+name = "fuzzweave_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = "0.30"

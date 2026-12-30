@@ -1,0 +1,24 @@
+.venv/
+.check/
+dist/
+*.pyc
+__pycache__/
+.mypy_cache/
+.ruff_cache/
+.coverage*
+results/
+runs/
+
+.DS_Store
+native/target/
+.hypothesis/
+
+# Local verification archives and platform handoff notes
+/proof/
+/evidence/
+/START-HERE.md
+*.egg-info/
+build/
+.pytest_cache/
+.env
+/generated_images/

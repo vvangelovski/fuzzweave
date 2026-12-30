@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    name: Core and distribution
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: false
+      - run: |
+          uv venv --python 3.15
+          uv build
+          uv build --wheel --out-dir direct
+          cmp dist/*.whl direct/*.whl
+          uv pip install --no-deps dist/*.whl
+          .venv/bin/python -m unittest
+          .venv/bin/python -m examples.mac_tutorial
+          .venv/bin/fuzzweave --help
+
+  test:
+    name: Python ${{ matrix.python }} with Rust
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.15', '3.15t']
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: false
+      - name: Install scientific extras
+        run: |
+          uv venv --python "${{ matrix.python }}"
+          uv pip install -e '.[all]' hypothesis coverage
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+          echo "VIRTUAL_ENV=$PWD/.venv" >> "$GITHUB_ENV"
+          echo "PYO3_PYTHON=$PWD/.venv/bin/python" >> "$GITHUB_ENV"
+      - name: Lint and type check
+        if: matrix.python == '3.15'
+        run: |
+          uv pip install ruff==0.17.6 mypy==2.5.0 scikit-learn-stubs==0.0.3
+          ruff check src tests benchmarks examples
+          ruff format --check src tests benchmarks examples
+          mypy --strict src
+          cargo fmt --manifest-path native/Cargo.toml --check
+          cargo clippy --locked --manifest-path native/Cargo.toml -- -D warnings
+      - name: Build and test native extension
+        run: |
+          cargo test --locked --manifest-path native/Cargo.toml
+          uv pip install ./native
+          python - <<'PY'
+          import sys, fuzzweave_native, sklearn, numpy, sympy, hypothesis
+          assert sys._is_gil_enabled() == ("${{ matrix.python }}" == "3.15")
+          PY
+      - name: Test and enforce coverage
+        run: |
+          python -m coverage run -m unittest
+          python -m coverage combine
+          python -m coverage report -m
+          python -m coverage json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          totals = json.loads(Path("coverage.json").read_text())["totals"]
+          assert totals["covered_lines"] / totals["num_statements"] >= 0.99
+          assert totals["covered_branches"] / totals["num_branches"] >= 0.98
+          PY
